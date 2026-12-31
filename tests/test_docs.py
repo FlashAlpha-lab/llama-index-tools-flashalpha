@@ -28,9 +28,9 @@ TEXT_FILES = [
 def test_version_is_consistent():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     versions = re.findall(r'(?m)^version = "([^"]+)"$', pyproject)
-    assert versions == ["0.1.0"]
-    assert pkg.__version__ == "0.1.0"
-    assert "## [0.1.0]" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert versions == ["0.2.0"]
+    assert pkg.__version__ == "0.2.0"
+    assert "## [0.2.0]" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(tomllib is None, reason="tomllib needs Python 3.11")
@@ -39,7 +39,8 @@ def test_metadata_links():
     assert project["urls"]["Homepage"] == "https://flashalpha.com"
     assert project["urls"]["Documentation"] == "https://flashalpha.com/docs"
     assert project["authors"] == [{"name": "FlashAlpha"}]
-    for word in ("llamaindex", "gamma exposure", "gex", "greeks", "dealer positioning", "options chain"):
+    for word in ("llamaindex", "gamma exposure", "gex", "greeks", "dealer positioning", "options chain",
+                 "stock quote", "expected move"):
         assert word in project["keywords"]
 
 

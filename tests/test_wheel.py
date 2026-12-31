@@ -66,7 +66,7 @@ def _build_wheel(out_dir: Path, env: dict[str, str]) -> Path:
 def test_wheel_contents_and_namespace_import(tmp_path):
     env = _child_env(tmp_path)
     wheel = _build_wheel(tmp_path / "dist", env)
-    assert wheel.name.startswith("llama_index_tools_flashalpha-0.1.0-")
+    assert wheel.name.startswith("llama_index_tools_flashalpha-0.2.0-")
 
     with zipfile.ZipFile(wheel) as zf:
         names = zf.namelist()
@@ -78,9 +78,9 @@ def test_wheel_contents_and_namespace_import(tmp_path):
     assert "llama_index/__init__.py" not in names
     assert "llama_index/tools/__init__.py" not in names
     assert not any(n.startswith("tests/") for n in names)
-    assert "Version: 0.1.0" in meta
+    assert "Version: 0.2.0" in meta
     assert "Requires-Dist: llama-index-core>=0.12" in meta
-    assert "Requires-Dist: flashalpha>=1.6.0" in meta
+    assert "Requires-Dist: flashalpha>=1.8.1" in meta
     assert "License-Expression: MIT" in meta
     assert "License-File: LICENSE" in meta
 
@@ -98,7 +98,7 @@ def test_wheel_contents_and_namespace_import(tmp_path):
         env=env,
     )
     assert (site / "llama_index" / "tools" / "flashalpha" / "base.py").exists()
-    assert list(site.glob("llama_index_tools_flashalpha-0.1.0.dist-info"))
+    assert list(site.glob("llama_index_tools_flashalpha-0.2.0.dist-info"))
 
     script = tmp_path / "check_wheel.py"
     script.write_text(CHECK_SCRIPT, encoding="utf-8")
@@ -110,4 +110,4 @@ def test_wheel_contents_and_namespace_import(tmp_path):
         text=True,
         env=env,
     )
-    assert result.stdout.strip() == "5"
+    assert result.stdout.strip() == "6"

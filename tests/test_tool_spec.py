@@ -18,6 +18,7 @@ FREE = [
     "get_gamma_exposure",
     "get_bsm_greeks",
     "get_implied_volatility",
+    "get_stock_quote",
 ]
 
 
@@ -32,9 +33,9 @@ def test_is_a_base_tool_spec(make_spec):
     "tier, expected",
     [
         ("free", FREE),
-        ("basic", FREE + ["get_max_pain"]),
-        ("growth", FREE + ["get_max_pain", "get_exposure_summary"]),
-        ("GROWTH", FREE + ["get_max_pain", "get_exposure_summary"]),
+        ("basic", FREE + ["get_max_pain", "get_expected_move"]),
+        ("growth", FREE + ["get_max_pain", "get_expected_move", "get_exposure_summary"]),
+        ("GROWTH", FREE + ["get_max_pain", "get_expected_move", "get_exposure_summary"]),
     ],
 )
 def test_spec_functions_per_tier(make_spec, tier, expected):
@@ -46,8 +47,8 @@ def test_spec_functions_per_tier(make_spec, tier, expected):
 def test_spec_functions_are_per_instance(make_spec):
     growth = make_spec(tier="growth")
     free = make_spec(tier="free")
-    assert len(growth.spec_functions) == 7
-    assert len(free.spec_functions) == 5
+    assert len(growth.spec_functions) == 9
+    assert len(free.spec_functions) == 6
     assert FlashAlphaToolSpec.spec_functions == FREE
 
 
@@ -55,7 +56,7 @@ def test_default_tier_is_free():
     spec = FlashAlphaToolSpec(api_key=FAKE_KEY)
     assert spec.tier == "free"
     assert spec.max_strikes == 20
-    assert len(spec.to_tool_list()) == 5
+    assert len(spec.to_tool_list()) == 6
 
 
 def test_bad_tier_and_max_strikes():
@@ -82,6 +83,8 @@ def test_tool_schemas(make_spec):
     assert set(props["get_implied_volatility"]) == {"spot", "strike", "dte", "price", "option_type"}
     assert set(props["get_max_pain"]) == {"symbol", "expiration"}
     assert set(props["get_exposure_summary"]) == {"symbol"}
+    assert set(props["get_stock_quote"]) == {"symbol"}
+    assert set(props["get_expected_move"]) == {"symbol", "expiry"}
     schema = tools["get_bsm_greeks"].metadata.fn_schema.model_json_schema()
     assert schema["properties"]["option_type"]["enum"] == ["call", "put"]
     assert set(schema["required"]) == {"spot", "strike", "dte", "sigma"}
@@ -379,7 +382,7 @@ def test_readme_agent_example_constructs():
         system_prompt="You explain options analytics from the FlashAlpha tools.",
     )
     assert callable(agent.run)
-    assert len(agent.tools) == 5
+    assert len(agent.tools) == 6
 
 
 def test_auth_error_masks_key(make_spec, fake):

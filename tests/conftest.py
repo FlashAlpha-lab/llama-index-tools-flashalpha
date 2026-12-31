@@ -71,6 +71,42 @@ SAMPLE_LEVELS = {
 }
 
 
+SAMPLE_QUOTE = {
+    "ticker": "AAPL",
+    "bid": 100.0,
+    "ask": 100.5,
+    "mid": 100.25,
+    "lastPrice": 100.25,
+    "lastUpdate": "2030-01-02T15:00:00Z",
+}
+
+SAMPLE_EXPECTED_MOVE = {
+    "symbol": "AAPL",
+    "underlying_price": 100.0,
+    "as_of": "2030-01-02T15:00:00Z",
+    "expected_moves": [
+        {
+            "expiry": "2030-01-18",
+            "daysToExpiry": 16,
+            "atmIv": 0.25,
+            "expectedMove": 5.0,
+            "expectedMovePct": 5.0,
+            "lowerBound": 95.0,
+            "upperBound": 105.0,
+        },
+        {
+            "expiry": "2030-02-15",
+            "daysToExpiry": 44,
+            "atmIv": None,
+            "expectedMove": 8.0,
+            "expectedMovePct": 8.0,
+            "lowerBound": 92.0,
+            "upperBound": 108.0,
+        },
+    ],
+}
+
+
 class FakeClient:
     """Stands in for flashalpha.FlashAlpha. Records calls, returns Sample data."""
 
@@ -119,6 +155,14 @@ class FakeClient:
             "pain_curve": list(reversed(curve)),
             "oi_by_strike": oi,
         }
+
+    def stock_quote(self, ticker: str) -> dict:
+        self._record("stock_quote", (ticker,), {})
+        return dict(SAMPLE_QUOTE, ticker=ticker)
+
+    def expected_move(self, symbol: str, *, expiry: str | None = None) -> dict:
+        self._record("expected_move", (symbol,), {"expiry": expiry})
+        return dict(SAMPLE_EXPECTED_MOVE, symbol=symbol)
 
     def exposure_summary(self, symbol: str) -> dict:
         self._record("exposure_summary", (symbol,), {})

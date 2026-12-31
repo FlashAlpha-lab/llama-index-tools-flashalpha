@@ -1,4 +1,5 @@
-"""FlashAlpha tool spec for LlamaIndex: gamma exposure, key levels, Greeks, IV.
+"""FlashAlpha tool spec for LlamaIndex: gamma exposure, key levels, Greeks, IV,
+stock quotes and expected move.
 
 Every tool calls the FlashAlpha API (https://flashalpha.com/docs) through the
 official ``flashalpha`` Python SDK. Values are computed on demand by the API at
@@ -10,6 +11,8 @@ request time; nothing is bundled with this package.
 # ``Literal["call", "put"]`` cannot be resolved from its module.
 
 import os
+import re
+from datetime import date
 from typing import Any, Literal
 from urllib.parse import quote, quote_plus
 from zoneinfo import ZoneInfoNotFoundError
@@ -29,8 +32,9 @@ FREE_FUNCTIONS: list[str] = [
     "get_gamma_exposure",
     "get_bsm_greeks",
     "get_implied_volatility",
+    "get_stock_quote",
 ]
-BASIC_FUNCTIONS: list[str] = FREE_FUNCTIONS + ["get_max_pain"]
+BASIC_FUNCTIONS: list[str] = FREE_FUNCTIONS + ["get_max_pain", "get_expected_move"]
 GROWTH_FUNCTIONS: list[str] = BASIC_FUNCTIONS + ["get_exposure_summary"]
 
 TIER_FUNCTIONS: dict[str, list[str]] = {
@@ -90,6 +94,34 @@ def _expiration(expiration: Any) -> str | None:
     return expiration.strip() or None
 
 
+_EXPIRY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_EXPIRY_ERROR = "expiry must be a YYYY-MM-DD date string such as 2030-01-18, or null"
+
+
+def _expiry(expiry: Any) -> str | None:
+    """Return a checked YYYY-MM-DD expiry, or None when it is omitted or blank.
+
+    The value is never echoed in the error, so a misplaced key cannot show up.
+    """
+    if expiry is None:
+        return None
+    if not isinstance(expiry, str):
+        raise FlashAlphaToolError(_EXPIRY_ERROR)
+    value = expiry.strip()
+    if not value:
+        return None
+    if not _EXPIRY_RE.fullmatch(value):
+        raise FlashAlphaToolError(_EXPIRY_ERROR)
+    valid = True
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        valid = False
+    if not valid:
+        raise FlashAlphaToolError(_EXPIRY_ERROR)
+    return value
+
+
 def _symbol(symbol: str) -> str:
     """Normalise a ticker: strip spaces and upper-case it."""
     if not isinstance(symbol, str) or not symbol.strip():
@@ -116,12 +148,13 @@ class FlashAlphaToolSpec(BaseToolSpec):
     """LlamaIndex tools for FlashAlpha options analytics.
 
     Gamma exposure (GEX) by strike, dealer positioning key levels (call wall,
-    put wall, gamma flip), Black-Scholes Greeks and implied volatility. The
-    tools offered depend on ``tier``, the FlashAlpha plan of the key:
+    put wall, gamma flip), Black-Scholes Greeks, implied volatility, stock
+    quotes, max pain and the expected move per expiry. The tools offered
+    depend on ``tier``, the FlashAlpha plan of the key:
 
     - ``"free"``: get_key_levels, get_option_expirations, get_gamma_exposure,
-      get_bsm_greeks, get_implied_volatility.
-    - ``"basic"``: the Free tools plus get_max_pain.
+      get_bsm_greeks, get_implied_volatility, get_stock_quote.
+    - ``"basic"``: the Free tools plus get_max_pain and get_expected_move.
     - ``"growth"``: the Basic tools plus get_exposure_summary. Alpha and
       Enterprise keys use ``"growth"``.
 
@@ -196,6 +229,27 @@ class FlashAlphaToolSpec(BaseToolSpec):
             error = FlashAlphaToolError(
                 "Could not reach the FlashAlpha API: "
                 + _mask(f"{type(exc).__name__}: {exc}", self.__api_key)
+            )
+        raise error from None
+
+    def _call_needing(self, plan: str, method: str, *args: Any, **kwargs: Any) -> Any:
+        """Like _call, for an endpoint that needs ``plan`` or higher.
+
+        When the API answers 403 without naming a required plan, the error
+        names ``plan``, so the caller always learns which plan the tool needs.
+        """
+        error: FlashAlphaToolError | None = None
+        try:
+            return self._call(method, *args, **kwargs)
+        except FlashAlphaToolError as exc:
+            if exc.status_code != 403 or exc.required_plan:
+                raise
+            error = FlashAlphaToolError(
+                f"{exc} Required plan: {plan} or higher.",
+                status_code=exc.status_code,
+                required_plan=plan,
+                current_plan=exc.current_plan,
+                try_instead=exc.try_instead,
             )
         raise error from None
 
@@ -370,6 +424,23 @@ class FlashAlphaToolSpec(BaseToolSpec):
             "iv", spot=spot, strike=strike, dte=dte, price=price, type=option_type
         )
 
+    def get_stock_quote(self, symbol: str) -> dict:
+        """Latest stock quote for one symbol (FlashAlpha Free plan).
+
+        Returns ticker, bid, ask, mid ((bid + ask) / 2), lastPrice and
+        lastUpdate (the quote timestamp). lastPrice equals mid: it is not a
+        last-trade print. A stored last-trade price can replace a missing bid
+        or ask, so the fields are not always an observed two-sided market. No
+        spread-width check is applied before mid is computed. Outside trading
+        hours the latest quote can be from an earlier session. ETF and index
+        symbols (SPY, QQQ, SPX) need the Basic plan and futures (ES=F) need
+        Growth; on Free use single stocks such as AAPL.
+
+        Args:
+            symbol (str): Stock ticker, for example "AAPL".
+        """
+        return self._call("stock_quote", _symbol(symbol))
+
     # ------------------------------------------------------------- Basic tools
 
     def get_max_pain(self, symbol: str, expiration: str | None = None) -> dict:
@@ -405,6 +476,26 @@ class FlashAlphaToolSpec(BaseToolSpec):
             kept.sort(key=_strike_key)
             data[field] = kept
         return data
+
+    def get_expected_move(self, symbol: str, expiry: str | None = None) -> dict:
+        """Expected move per expiry from ATM implied volatility (FlashAlpha Basic plan or higher).
+
+        Returns symbol, underlying_price, as_of and expected_moves, ordered by
+        expiry. Items in expected_moves use camelCase: expiry, daysToExpiry
+        (calendar days), atmIv (ATM implied vol as a decimal, or null when it
+        cannot be derived), expectedMove (the 1-sigma move in price terms),
+        expectedMovePct (expectedMove as a percent of spot), lowerBound (spot
+        minus expectedMove) and upperBound (spot plus expectedMove). It
+        describes the range implied by option prices, not a prediction. A Free
+        key gets a 403 naming the Basic plan.
+
+        Args:
+            symbol (str): Underlying ticker, for example "AAPL".
+            expiry (str | None): One expiry as YYYY-MM-DD, or None for every upcoming expiry.
+        """
+        sym = _symbol(symbol)
+        checked = _expiry(expiry)
+        return self._call_needing("Basic", "expected_move", sym, expiry=checked)
 
     # ------------------------------------------------------------ Growth tools
 

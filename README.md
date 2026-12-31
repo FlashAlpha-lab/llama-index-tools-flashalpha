@@ -1,6 +1,6 @@
 # llama-index-tools-flashalpha
 
-LlamaIndex tools for options analytics: gamma exposure (GEX), dealer positioning key levels (call wall, put wall, gamma flip), Black-Scholes Greeks, implied volatility. `FlashAlphaToolSpec` gives a LlamaIndex agent tools for options Greeks, GEX by strike, the options chain expirations, max pain and an exposure summary. The values come from the [FlashAlpha](https://flashalpha.com) options analytics API, which computes them on demand. The first five tools run on a Free API key.
+LlamaIndex tools for options analytics: gamma exposure (GEX), dealer positioning key levels (call wall, put wall, gamma flip), Black-Scholes Greeks, implied volatility. `FlashAlphaToolSpec` gives a LlamaIndex agent tools for options Greeks, GEX by strike, the options chain expirations, stock quotes, max pain, the expected move per expiry and an exposure summary. The values come from the [FlashAlpha](https://flashalpha.com) options analytics API, which computes them on demand. Six tools run on a Free API key.
 
 [![PyPI](https://img.shields.io/pypi/v/llama-index-tools-flashalpha.svg)](https://pypi.org/project/llama-index-tools-flashalpha/)
 [![Python](https://img.shields.io/pypi/pyversions/llama-index-tools-flashalpha.svg)](https://pypi.org/project/llama-index-tools-flashalpha/)
@@ -39,6 +39,27 @@ Output (Sample data, synthetic values; real responses also carry `endpoint_versi
 
 `call_wall` is the strike with the largest call GEX and `put_wall` the strike with the largest put GEX. `gamma_flip` is the underlying price where aggregate gamma exposure crosses from negative to positive. Treat it as a level only when `gamma_flip_status` is `"available"`. Otherwise it is an unverified level or null, and any level can be null.
 
+### Stock quote (Free key)
+
+```python
+from llama_index.tools.flashalpha import FlashAlphaToolSpec
+
+spec = FlashAlphaToolSpec()
+quote = spec.get_stock_quote("AAPL")  # GET /stockquote/{ticker}
+print(quote)
+```
+
+Output (Sample data, synthetic values):
+
+```text
+{'ticker': 'AAPL', 'bid': 100.0, 'ask': 100.5, 'mid': 100.25,
+ 'lastPrice': 100.25, 'lastUpdate': '2030-01-02T15:00:00Z'}
+```
+
+`mid` is `(bid + ask) / 2` and `lastPrice` equals `mid`: it is not a last-trade print. A stored last-trade price can replace a missing bid or ask, so the fields do not always show an observed two-sided market, and no spread-width check is applied before `mid` is computed. `lastUpdate` is the quote timestamp; outside trading hours the latest quote can be from an earlier session. ETF and index symbols need the Basic plan, as on every endpoint.
+
+### GEX by strike (Free key)
+
 GEX by strike for the next expiry, trimmed to the `max_strikes` strikes with the largest |net GEX| and sorted by strike:
 
 ```python
@@ -61,6 +82,26 @@ Output (Sample data, synthetic values):
 ```
 
 GEX is dollars of dealer delta to hedge per 1% move in spot (`gamma x OI x multiplier x spot^2 x 0.01`, where `multiplier` is 100 for equities and ETFs and the contract multiplier for futures roots), with calls positive and puts negated. `gamma_flip_status` is `None` when the GEX response does not carry it: the flip in that response is then not certified, so treat it as unverified. The status from `get_key_levels` describes the flip in the levels response, not this expiry's.
+
+### Expected move (Basic plan or higher)
+
+```python
+from llama_index.tools.flashalpha import FlashAlphaToolSpec
+
+spec = FlashAlphaToolSpec(tier="basic")
+move = spec.get_expected_move("AAPL")  # or expiry="YYYY-MM-DD"
+for row in move["expected_moves"]:
+    print(row["expiry"], row["daysToExpiry"], row["expectedMove"], row["lowerBound"], row["upperBound"])
+```
+
+Output (Sample data, synthetic values):
+
+```text
+2030-01-18 16 5.0 95.0 105.0
+2030-02-15 44 8.0 92.0 108.0
+```
+
+The expected move comes from ATM implied volatility, one row per upcoming expiry in expiry order. The top-level keys are snake_case (`underlying_price`, `as_of`, `expected_moves`); the items use camelCase: `atmIv` is the ATM implied vol as a decimal (or `null` when it cannot be derived), `expectedMove` is the 1-sigma move in price terms, `expectedMovePct` is that move as a percent of spot, and `lowerBound` / `upperBound` are spot minus / plus `expectedMove`. It describes the range option prices imply, not a prediction. `expiry` is checked as a `YYYY-MM-DD` date before any request is sent. A Free key gets a `FlashAlphaToolError` with status 403 that names the Basic plan.
 
 ## Use it in an agent
 
@@ -106,14 +147,17 @@ Pass the plan of your key as `tier`, and the spec offers the tools that plan cov
 | `get_gamma_exposure(symbol, expiration=None)` | `GET /v1/exposure/gex/{symbol}?expiration=` | Free (single expiry) |
 | `get_bsm_greeks(spot, strike, dte, sigma, option_type="call")` | `GET /v1/pricing/greeks` | Free |
 | `get_implied_volatility(spot, strike, dte, price, option_type="call")` | `GET /v1/pricing/iv` | Free |
+| `get_stock_quote(symbol)` | `GET /stockquote/{ticker}` | Free |
 | `get_max_pain(symbol, expiration=None)` | `GET /v1/maxpain/{symbol}` | Basic |
+| `get_expected_move(symbol, expiry=None)` | `GET /v1/expected-move/{symbol}?expiry=` | Basic |
 | `get_exposure_summary(symbol)` | `GET /v1/exposure/summary/{symbol}` | Growth |
 
 ```python
 from llama_index.tools.flashalpha import FlashAlphaToolSpec
 
-spec = FlashAlphaToolSpec(tier="basic")   # 6 tools, adds get_max_pain
-spec = FlashAlphaToolSpec(tier="growth")  # 7 tools, adds get_exposure_summary
+spec = FlashAlphaToolSpec()               # 6 tools on a Free key
+spec = FlashAlphaToolSpec(tier="basic")   # 8 tools, adds get_max_pain and get_expected_move
+spec = FlashAlphaToolSpec(tier="growth")  # 9 tools, adds get_exposure_summary
 ```
 
 Plan notes from the [FlashAlpha API docs](https://flashalpha.com/docs):
@@ -144,7 +188,7 @@ pip install -e ".[test]"
 pytest
 ```
 
-The tests run offline with a fake client and synthetic Sample data.
+The tests run offline with synthetic Sample data: a fake client, or the real SDK with an in-memory HTTP session.
 
 ## Links
 
@@ -154,7 +198,7 @@ The tests run offline with a fake client and synthetic Sample data.
 - Dealer positioning methodology: https://flashalpha.com/docs/dealer-positioning.md
 - Python SDK: https://pypi.org/project/flashalpha/
 
-Search words: LlamaIndex options tools, llama-index tools, gamma exposure, GEX, dealer gamma, dealer positioning, call wall, put wall, gamma flip, options Greeks, Black-Scholes, implied volatility, options chain, max pain, 0DTE, AI agent options data.
+Search words: LlamaIndex options tools, llama-index tools, gamma exposure, GEX, dealer gamma, dealer positioning, call wall, put wall, gamma flip, options Greeks, Black-Scholes, implied volatility, options chain, max pain, expected move, stock quote, bid ask mid, 0DTE, AI agent options data.
 
 This package describes what the numbers mean and how they are computed. It is not investment advice.
 

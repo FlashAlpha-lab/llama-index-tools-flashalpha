@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llama-index-tools-flashalpha"
+version = "0.1.0"
+description = "LlamaIndex tools for options analytics: gamma exposure (GEX), dealer positioning key levels (call wall, put wall, gamma flip), Black-Scholes Greeks and implied volatility from the FlashAlpha API."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "FlashAlpha" }]
+keywords = [
+    "llamaindex",
+    "llama-index",
+    "tools",
+    "options",
+    "gamma exposure",
+    "gex",
+    "greeks",
+    "dealer positioning",
+    "options chain",
+    "implied volatility",
+    "max pain",
+    "flashalpha",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "llama-index-core>=0.12",
+    "flashalpha>=1.6.0",
+    "requests>=2.28",
+    "tzdata; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7", "hatchling>=1.27"]
+
+[project.urls]
+Homepage = "https://flashalpha.com"
+Documentation = "https://flashalpha.com/docs"
+Repository = "https://github.com/FlashAlpha-lab/llama-index-tools-flashalpha"
+Issues = "https://github.com/FlashAlpha-lab/llama-index-tools-flashalpha/issues"
+Changelog = "https://github.com/FlashAlpha-lab/llama-index-tools-flashalpha/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["llama_index"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "llama_index",
+    "tests",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "llms.txt",
+    "pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
